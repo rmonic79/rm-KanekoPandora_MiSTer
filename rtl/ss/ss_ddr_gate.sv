@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) Umberto Parisi (rmonic79). GPL v3 or later.
+//
+/*  This file is part of KanekoPandora_MiSTer.
+    GPL-3.
+    Author: Umberto Parisi (rmonic79)
+*/
+
+//============================================================================
+//  ss_ddr_gate — savestate DDR gate, TRANSPARENT by construction.
+//
+//  Generic, core-independent module (verified on hardware).
+//  Multiplexes the DDRAM_* signals between the GAME MASTER (arbiter/ddram_4port) and
+//  the SAVESTATE MASTER (memory_stream), granting the bus to the SS only at a
+//  clean boundary and handing it back without losing transactions.
+//
+//  === TRANSPARENCY RULE (invariant, do NOT violate) ===
+//  With the SS inactive (ss_busy=0) the module is INERT: hold/grant stay 0 and the MUX
+//  always gives the bus to the game -> behaviour bit-identical to the baseline.
+//  The FALL of hold/grant depends ONLY on signals INTERNAL to the SS
+//  (ss_busy, ss_tx_inflight), NEVER on the game's DDR traffic. Wiring the fall
+//  to the game traffic (bus-quiet) starves the DDR clients (e.g. OKI) because during
+//  normal play the bus is never quiet -> latched grant (sound effects bug).
+//
+//  ss_bus_quiet (game traffic) is allowed ONLY on the RISE of the grant: it is used to
+//  drain the arbiter BEFORE taking the bus (latch-on-drain), immune to the
+//  cold-boot deadlock (under hold the arbiter does not clear the pending rd_req, so
+//  waiting for rd_ack==rd_req would hang the restore on the first cache miss).
+//
+//  NB: same clock domain as DDRAM (DDRAM_CLK = clk). No CDC.
+//============================================================================
+
+`timescale 1ns / 1ps
+
+module ss_ddr_gate #(
+	parameter integer AW       = 29,  // DDRAM_ADDR width
+	parameter integer DRAIN_TH = 3    // idle bus cycles required before the grant
+) (
+	input  wire           clk,
+	input  wire           reset,
+
+	// Savestate status (signals INTERNAL to the SS — the only triggers allowed)
+	input  wire           ss_busy,        // memory_stream busy (save_state_data.busy)
+	input  wire           ss_tx_inflight, // SS transaction in flight (ss_ddr.read | ss_ddr.write)
+
+	// GAME master (arbiter/ddram_4port)
+	input  wire [7:0]     game_burstcnt,
+	input  wire [AW-1:0]  game_addr,
+	input  wire           game_rd,
+	input  wire [63:0]    game_din,
+	input  wire [7:0]     game_be,
+	input  wire           game_we,
+
+	// SAVESTATE master (memory_stream via ss_ddr)
+	input  wire [7:0]     ss_burstcnt,
+	input  wire [AW-1:0]  ss_addr,
+	input  wire           ss_rd,
+	input  wire [63:0]    ss_din,
+	input  wire [7:0]     ss_be,
+	input  wire           ss_we,
+
+	// Physical DDR bus status (for draining and clean release)
+	input  wire           DDRAM_BUSY,
+	input  wire           DDRAM_DOUT_READY,  // read beat from the controller (in-flight burst count)
+
+	// Outputs to the DDR3 controller (mux'd)
+	output wire [7:0]     DDRAM_BURSTCNT,
+	output wire [AW-1:0]  DDRAM_ADDR,
+	output wire           DDRAM_RD,
+	output wire [63:0]    DDRAM_DIN,
+	output wire [7:0]     DDRAM_BE,
+	output wire           DDRAM_WE,
+
+	// Control to the arbiter / memory_stream
+	output reg            ss_hold,        // 1: blocks the arbiter from issuing
+	output reg            ss_ddr_grant    // 1: the MUX routes DDRAM_* to the SS
+);
+
+// DRAIN-HOLE FIX: a DDR read is a 1-clk STROBE, but the response beats arrive
+// after the controller latency (tens of clks) with RD=WE=0 and BUSY often 0 -> the
+// old quiet (~RD&~WE&~BUSY) counted "idle" WITH a burst in flight: the grant rose
+// mid-transaction and memory_stream captured the GAME's beats as stream header/data
+// (corrupted restore). I count the expected beats: +burstcnt on an accepted read (pre-grant
+// = game read), -1 on every DDRAM_DOUT_READY while pending>0. Quiet only at zero.
+reg [8:0] game_beats_pending = 9'd0;
+always @(posedge clk) begin
+	if (reset) begin
+		game_beats_pending <= 9'd0;
+	end else begin
+		case ({(DDRAM_RD & ~DDRAM_BUSY & ~ss_ddr_grant), (DDRAM_DOUT_READY & (game_beats_pending != 9'd0))})
+			2'b10:   game_beats_pending <= game_beats_pending + {1'b0, DDRAM_BURSTCNT};
+			2'b01:   game_beats_pending <= game_beats_pending - 9'd1;
+			2'b11:   game_beats_pending <= game_beats_pending + {1'b0, DDRAM_BURSTCNT} - 9'd1;
+			default: ;
+		endcase
+	end
+end
+
+// "bus quiet" = NO physical DDR transaction in flight, PENDING BEATS INCLUDED. Read
+// post-MUX: with grant=0 DDRAM_RD/WE equal game_* (the arbiter) -> game transactions.
+wire ss_bus_quiet = ~DDRAM_RD & ~DDRAM_WE & ~DDRAM_BUSY & (game_beats_pending == 9'd0);
+
+reg [3:0] ss_drain_cnt = 4'd0;
+
+always @(posedge clk) begin
+	if (reset) begin
+		ss_hold      <= 1'b0;
+		ss_ddr_grant <= 1'b0;
+		ss_drain_cnt <= 4'd0;
+	end else begin
+		// HOLD: high for the whole SS request (blocks the arbiter from issuing; the client requests
+		// stay pending, NOT frozen half-way). Falls as soon as the SS is no longer active
+		// and has no raw transactions in flight. Does NOT depend on the game's DDR traffic.
+		if (ss_busy) ss_hold <= 1'b1;
+		else if (~ss_tx_inflight) ss_hold <= 1'b0;
+
+		// DRAIN: with hold high and the SS not yet granted, I count the idle bus cycles. If a
+		// transaction starts again (the arbiter was finishing a burst issued before the hold), I start over.
+		// Saturate at the threshold (no wrap). Here ss_bus_quiet is legitimate: it drains the game arbiter.
+		if (ss_hold & ~ss_ddr_grant & ss_busy)
+			ss_drain_cnt <= ss_bus_quiet ? (ss_drain_cnt == DRAIN_TH[3:0] ? DRAIN_TH[3:0] : ss_drain_cnt + 4'd1) : 4'd0;
+		else
+			ss_drain_cnt <= 4'd0;
+
+		// GRANT (LATCH): rises when the game bus is stably drained, then STAYS high until the
+		// end of the SS. Falls ONLY when the SS is no longer active and has no raw transactions in flight —
+		// does NOT depend on ss_bus_quiet (during normal play it never comes -> starved DDR clients). With
+		// the SS inactive: ss_busy=0 & ss_tx_inflight=0 -> grant falls and stays 0 -> MUX always to the game.
+		if (ss_hold & ss_busy & (ss_drain_cnt >= DRAIN_TH[3:0])) ss_ddr_grant <= 1'b1;
+		else if (~ss_busy & ~ss_tx_inflight) ss_ddr_grant <= 1'b0;
+	end
+end
+
+assign DDRAM_BURSTCNT = ss_ddr_grant ? ss_burstcnt : game_burstcnt;
+assign DDRAM_ADDR     = ss_ddr_grant ? ss_addr     : game_addr;
+assign DDRAM_RD       = ss_ddr_grant ? ss_rd       : game_rd;
+assign DDRAM_DIN      = ss_ddr_grant ? ss_din      : game_din;
+assign DDRAM_BE       = ss_ddr_grant ? ss_be       : game_be;
+assign DDRAM_WE       = ss_ddr_grant ? ss_we       : game_we;
+
+endmodule

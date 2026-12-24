@@ -1,0 +1,86 @@
+# KanekoPandora — project file list (sourced by the .qsf).
+# SDRAM: rmSdram (sdrc, native ports, rtl/kaneko/kp_sdram.sv).
+# HW: 3x Z80 @6MHz + MCU 8051 "BEAST" + Kaneko PANDORA + YM2203 + 2x OKI M6295.
+
+# —— common infra (memory, savestate, overlays) ——
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/common/ddram_4port.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/common/pause_overlay.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/common/pause_text.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/common/pause_font.sv
+
+# —— savestate (all in rtl/ss: removing these files and the
+#    [SS-HOOK] hooks leaves the core without savestate) ——
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/ss/raiden_ddr_if.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/ss/savestate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/ss/savestate_ram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/ss/memory_stream.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/ss/ss_ddr_gate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/ss/raiden_ss_manager.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/ss/savestate_ui.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/ss/ss_chip_slave.sv
+
+# —— CPU: 3x Z80 = rmZ80 (rmZ80 1.1 = rm_CPU/rmZ80_Public 39d13ef) ——
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmZ80/rmZ80_alu_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmZ80/rmZ80_alu_core.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmZ80/rmZ80_alu_daa.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmZ80/rmZ80_alu_dec.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmZ80/rmZ80_alu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmZ80/rmZ80_cw.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmZ80/rmZ80_regfile.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmZ80/rmZ80_seq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmZ80/rmZ80.sv
+set_global_assignment -name SEARCH_PATH rtl/rmZ80
+
+# —— MCU 8051 = rm8051 (rm_CPU/rm8051, clean room), full library, package first ——
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rm8051/rm8051_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rm8051/rm8051.sv
+
+# —— audio: YM2203 = rmYM2203 (rmYamahaFM 1.1 = rm_Chip/Audio/rmYamahaOPN_FM_Public fa94108) + rmYM2149
+#    (rmYamahaSSG_PSG 1.0 = rm_Chip/Audio/rmYamahaSSG_PSG_Public f159474): full libraries, the model is
+#    selected by the parameters. Files and order as in the chips' sim/Makefile (RTL + rmYM2151), package first ——
+set_global_assignment -name SEARCH_PATH rtl/rmYM2203
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmYM2203/rmYM2203_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmYM2203/rmYM2149.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmYM2203/rmYM2149_dcrm.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmYM2203/rmYM2203_fm.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmYM2203/rmYM2203_adpcma.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmYM2203/rmYM2203_adpcmb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmYM2203/rmYM2203_opl.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmYM2203/rmYM2203.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmYM2203/rmYM2151.sv
+# —— 2x OKI = rmMSM6295 (rmOKI_MSM_ADPCM 1.1 = rm_Chip/Audio/rmOKI_MSM_ADPCM_Public fca3532): full library,
+#    the model is selected by the parameters. Files and order as in the chip's sim/Makefile, without rmOKIADPCM.sv (generic wrapper):
+#    no Quartus project of the chip compiles it and Quartus 17 rejects it (error 10742) ——
+set_global_assignment -name SEARCH_PATH rtl/rmOKIADPCM
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmOKIADPCM_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmOKIADPCM_core.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmOKIADPCM_tick.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmOKIADPCM_enc.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmOKI_ser.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmOKI_6258_bus.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmOKI_6258_mem.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmOKI_6295_voice.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmMSM5205.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmMSM5218.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmMSM6258.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmMSM6295.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmOKIADPCM/rmMSM6585.sv
+
+# —— RAM: rmRam (rm_module/rmRam 7f397cd), all the dual-port RAMs of the core ——
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmRam/rmRam_dp.sv
+
+# —— KanekoPandora game (DJ Boy / Heavy Unit / Air Buster) ——
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/kaneko/kp_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/kaneko/kp_sdram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/kaneko/kaneko_pandora.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/kaneko/kp_bg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/kaneko/kaneko_calc1.sv
+
+# —— SDRAM: rmSdram (rm_module/rmSdram 675e809), full library; sdrc is used by rtl/kaneko/kp_sdram.sv ——
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmSdram/sdrc.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmSdram/sdrc_job.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/rmSdram/sdrc_mister.sv
+
+# —— PLL ——
+set_global_assignment -name VERILOG_FILE rtl/pll.v
+set_global_assignment -name QIP_FILE rtl/pll.qip

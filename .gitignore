@@ -1,0 +1,39 @@
+# Quartus build artifacts
+db/
+incremental_db/
+output_files/
+greybox_tmp/
+hc_output/
+simulation/
+.qsys_edit/
+*.qws
+*.rpt
+*.summary
+*.smsg
+*.done
+*.jdi
+*.pin
+*.sof
+*.pof
+*.sld
+PLLJ_PLLSPE_INFO.txt
+c5_pin_model_dump.txt
+*_assignment_defaults.qdf
+*.rbf
+# exception: the compiled bitstream is published in releases/
+!releases/*.rbf
+
+# ROMs (copyrighted): never in the repository
+rom/
+*.rom
+*.zip
+*.7z
+
+# Editor / OS
+*.bak
+*.tmp
+*~
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
